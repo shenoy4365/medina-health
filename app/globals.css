@@ -64,6 +64,18 @@
   }
   body {
     @apply bg-background text-foreground;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+  }
+  /* iOS Safari zooms into inputs smaller than 16px; keep them at 16px on phones. */
+  @media (max-width: 767px) {
+    textarea,
+    input,
+    select {
+      font-size: 16px !important;
+    }
   }
   ::selection {
     background: hsl(var(--primary) / 0.2);
@@ -90,6 +102,32 @@
     );
     background-size: 200% 100%;
     animation: shimmer 1.6s ease-in-out infinite;
+  }
+  /* A dot travelling down the "How Medina works" pipeline rail */
+  .flow-dot {
+    animation: flow-dot 2.4s ease-in-out infinite;
+  }
+  @keyframes flow-dot {
+    0% {
+      top: 0%;
+      opacity: 0;
+    }
+    15% {
+      opacity: 1;
+    }
+    85% {
+      opacity: 1;
+    }
+    100% {
+      top: 100%;
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .flow-dot,
+    .shimmer {
+      animation: none;
+    }
   }
   @keyframes shimmer {
     0% {

@@ -719,7 +719,7 @@ function Citation({
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      className="mx-0.5 inline-flex h-[1.15rem] min-w-[1.15rem] -translate-y-px items-center justify-center rounded-full bg-secondary px-1 align-middle text-[10px] font-semibold tabular-nums text-muted-foreground no-underline transition-colors hover:bg-primary hover:text-primary-foreground"
+      className="mx-0.5 inline-flex h-[1.35rem] min-w-[1.35rem] -translate-y-px items-center justify-center rounded-full bg-secondary px-1 align-middle text-[11px] md:h-[1.15rem] md:min-w-[1.15rem] md:text-[10px] font-semibold tabular-nums text-muted-foreground no-underline transition-colors hover:bg-primary hover:text-primary-foreground"
     >
       {number}
     </a>
@@ -796,6 +796,22 @@ export function AiResponseView({
   );
 
   const usableSources = sources.filter((s) => s.status !== "error");
+
+  // Once the answer cites sources, show the cited ones first in the card row
+  // (numbers stay the same, so citations still match).
+  const cardSources = useMemo(() => {
+    const order: number[] = [];
+    for (const m of (assistantMessage.finalAnswer ?? "").matchAll(/\[(\d+)\]\(/g)) {
+      const n = Number(m[1]);
+      if (!order.includes(n)) order.push(n);
+    }
+    if (order.length === 0) return usableSources;
+    const rank = (n: number) => {
+      const i = order.indexOf(n);
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    return [...usableSources].sort((x, y) => rank(x.number) - rank(y.number));
+  }, [usableSources, assistantMessage.finalAnswer]);
   const images = assistantMessage.processedImageSearchResults ?? [];
 
   const sourceByUrl = useMemo(() => {
@@ -861,7 +877,7 @@ export function AiResponseView({
 
           {usableSources.length > 0 && (
             <SourceCardsRow
-              sources={usableSources}
+              sources={cardSources}
               onViewAll={() => setTab("sources")}
             />
           )}

@@ -43,6 +43,7 @@ interface HomeViewProps {
   onSubmit: (query: string) => void;
   focus: SearchFocus;
   onFocusChange: (focus: SearchFocus) => void;
+  focusToken?: number;
 }
 
 export function HomeView({
@@ -51,23 +52,24 @@ export function HomeView({
   onSubmit,
   focus,
   onFocusChange,
+  focusToken,
 }: HomeViewProps) {
   return (
     <div className="scrollbar-thin flex flex-1 flex-col overflow-y-auto">
-      <div className="flex flex-1 flex-col items-center justify-center px-4 py-16 sm:px-6">
+      <div className="flex flex-1 flex-col items-center justify-center px-4 py-8 sm:px-6 sm:py-16">
         <div className="flex w-full max-w-2xl flex-col items-center">
-          <LogoMark className="mb-6 h-11 w-11 shadow-lg shadow-primary/20 rounded-[12px]" />
-          <h1 className="text-center font-serif text-[2.6rem] leading-[1.05] tracking-tight sm:text-5xl">
+          <LogoMark className="mb-5 hidden h-11 w-11 rounded-[12px] shadow-lg shadow-primary/20 sm:block" />
+          <h1 className="text-center font-serif text-[2.2rem] leading-[1.05] tracking-tight sm:text-5xl">
             Health answers,{" "}
             <span className="italic text-primary">backed by evidence.</span>
           </h1>
-          <p className="mt-4 max-w-md text-center text-[15px] leading-relaxed text-muted-foreground">
+          <p className="mt-3 max-w-md text-center text-[14px] leading-relaxed text-muted-foreground sm:mt-4 sm:text-[15px]">
             Ask anything about your health. Medina reads research papers and
             trusted medical sources, then explains it in plain language — with
             citations.
           </p>
 
-          <div className="mt-8 w-full">
+          <div className="mt-6 w-full sm:mt-8">
             <SearchComposer
               variant="hero"
               autoFocus
@@ -76,10 +78,12 @@ export function HomeView({
               onSubmit={onSubmit}
               focus={focus}
               onFocusChange={onFocusChange}
+              focusToken={focusToken}
             />
           </div>
 
-          <div className="mt-6 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+          {/* Phones show 4 suggestions; larger screens show all 6 */}
+          <div className="mt-5 grid w-full grid-cols-1 gap-2 sm:mt-6 sm:grid-cols-2 [&>*:nth-child(n+5)]:hidden sm:[&>*:nth-child(n+5)]:flex">
             {SUGGESTIONS.map(({ icon: Icon, text }) => (
               <button
                 key={text}
@@ -97,7 +101,7 @@ export function HomeView({
         </div>
       </div>
 
-      <footer className="flex flex-col items-center gap-3 px-4 pb-6 text-center">
+      <footer className="flex flex-col items-center gap-3 px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-center">
         <div className="flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
           <ShieldCheck className="mr-1 h-3.5 w-3.5 text-primary" />
           <span className="mr-1">Grounded in sources like</span>

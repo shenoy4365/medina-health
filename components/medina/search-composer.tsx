@@ -60,6 +60,8 @@ interface SearchComposerProps {
   focus: SearchFocus;
   onFocusChange: (focus: SearchFocus) => void;
   autoFocus?: boolean;
+  /** Change this number to move the cursor into the box (e.g. after ⌘K). */
+  focusToken?: number;
 }
 
 export function SearchComposer({
@@ -73,8 +75,14 @@ export function SearchComposer({
   focus,
   onFocusChange,
   autoFocus,
+  focusToken,
 }: SearchComposerProps) {
   const isHero = variant === "hero";
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (focusToken) textareaRef.current?.focus();
+  }, [focusToken]);
   const canSubmit = value.trim().length > 0;
 
   const submit = () => {
@@ -105,6 +113,8 @@ export function SearchComposer({
           />
         )}
         <TextareaAutosize
+          ref={textareaRef}
+          enterKeyHint="search"
           autoFocus={autoFocus}
           className={cn(
             "w-full resize-none bg-transparent text-[15px] leading-relaxed placeholder:text-muted-foreground/80 focus:outline-none",
@@ -140,7 +150,7 @@ export function SearchComposer({
             disabled={!isGenerating && !canSubmit}
             title={isGenerating ? "Stop" : "Search"}
             className={cn(
-              "flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-all",
+              "flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all md:h-9 md:w-9",
               isGenerating
                 ? "bg-foreground text-background hover:opacity-90"
                 : canSubmit
@@ -199,7 +209,7 @@ function FocusPicker({
         title="Choose where to search"
         className={cn(
           "flex items-center gap-1.5 rounded-full text-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
-          compact ? "h-9 w-9 justify-center" : "h-8 px-3",
+          compact ? "h-10 w-10 justify-center md:h-9 md:w-9" : "h-9 px-3 md:h-8",
           focus !== "all" && "text-primary"
         )}
       >
@@ -215,7 +225,7 @@ function FocusPicker({
       {open && (
         <div
           className={cn(
-            "absolute left-0 z-30 w-72 rounded-xl border bg-popover p-1.5 shadow-xl shadow-black/10 animate-in fade-in-0 zoom-in-95",
+            "absolute left-0 z-30 w-[min(18rem,calc(100vw-2.5rem))] rounded-xl border bg-popover p-1.5 shadow-xl shadow-black/10 animate-in fade-in-0 zoom-in-95",
             openUpward ? "bottom-full mb-2" : "top-full mt-2"
           )}
         >

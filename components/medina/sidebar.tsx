@@ -7,6 +7,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Waypoints,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -22,6 +23,10 @@ interface SidebarProps {
   sessions: Session[];
   currentSessionId: string;
   isHome: boolean;
+  view: "chat" | "how";
+  onHowItWorks: () => void;
+  /** "⌘K" on Mac, "Ctrl K" elsewhere */
+  shortcutLabel: string;
   onSelectSession: (id: string) => void;
   onNewThread: () => void;
 }
@@ -34,6 +39,9 @@ export function Sidebar({
   sessions,
   currentSessionId,
   isHome,
+  view,
+  onHowItWorks,
+  shortcutLabel,
   onSelectSession,
   onNewThread,
 }: SidebarProps) {
@@ -59,7 +67,8 @@ export function Sidebar({
         className={cn(
           "fixed inset-y-0 left-0 z-50 flex h-dvh flex-col border-r bg-sidebar transition-[width,transform] duration-300 ease-out md:sticky md:top-0 md:translate-x-0",
           mobileOpen ? "translate-x-0" : "-translate-x-full",
-          isCollapsed ? "w-[68px]" : "w-64"
+          isCollapsed ? "w-[68px]" : "w-[min(18rem,85vw)] md:w-64",
+          "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
         )}
       >
         {/* Brand */}
@@ -118,7 +127,7 @@ export function Sidebar({
               <>
                 <span className="flex-1 text-left">New thread</span>
                 <kbd className="hidden rounded border bg-secondary px-1.5 py-0.5 font-sans text-[10px] text-muted-foreground md:inline">
-                  ⌘K
+                  {shortcutLabel}
                 </kbd>
               </>
             )}
@@ -130,9 +139,16 @@ export function Sidebar({
           <NavItem
             icon={Home}
             label="Home"
-            active={isHome}
+            active={view === "chat" && isHome}
             collapsed={isCollapsed}
             onClick={onNewThread}
+          />
+          <NavItem
+            icon={Waypoints}
+            label="How Medina works"
+            active={view === "how"}
+            collapsed={isCollapsed}
+            onClick={onHowItWorks}
           />
           <NavItem
             icon={Compass}
@@ -145,7 +161,7 @@ export function Sidebar({
             icon={Library}
             label="Library"
             collapsed={isCollapsed}
-            active={!isHome}
+            active={view === "chat" && !isHome}
             onClick={isCollapsed ? onToggleCollapsed : undefined}
           />
         </nav>
@@ -166,7 +182,7 @@ export function Sidebar({
                       onClick={() => onSelectSession(session.id)}
                       title={session.title}
                       className={cn(
-                        "w-full truncate rounded-md px-2 py-1.5 text-left text-[13px] transition-colors hover:bg-secondary",
+                        "w-full truncate rounded-md px-2 py-2.5 text-left text-sm transition-colors hover:bg-secondary md:py-1.5 md:text-[13px]",
                         session.id === currentSessionId
                           ? "bg-secondary font-medium text-foreground"
                           : "text-muted-foreground"
@@ -235,7 +251,7 @@ function NavItem({
       disabled={disabled}
       title={label}
       className={cn(
-        "flex h-9 items-center rounded-lg text-sm transition-colors",
+        "flex h-11 items-center rounded-lg text-[15px] transition-colors md:h-9 md:text-sm",
         collapsed ? "w-10 justify-center mx-auto" : "w-full gap-3 px-3",
         active
           ? "font-medium text-foreground"

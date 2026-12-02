@@ -1,7 +1,7 @@
 "use client";
 
 import { useChat } from "@/lib/chat/chat-context";
-import { Check, Menu, Pencil, Plus, X } from "lucide-react";
+import { Check, Menu, Pencil, Plus, Waypoints, X } from "lucide-react";
 import { useState, useRef, useEffect, useCallback } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import { AiResponseView } from "@/components/ui/chat/ai-response-view";
@@ -12,7 +12,8 @@ import {
   SearchComposer,
   SearchFocus,
 } from "@/components/medina/search-composer";
-import { LogoMark } from "@/components/medina/logo";
+import { LogoMark, Wordmark } from "@/components/medina/logo";
+import { HowItWorks } from "@/components/medina/how-it-works";
 
 export default function Home() {
   const {
@@ -40,7 +41,16 @@ export default function Home() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState("");
+  const [view, setView] = useState<"chat" | "how">("chat");
+  // Bumped to move the cursor into the home search box (⌘K, "Ask a question").
+  const [focusToken, setFocusToken] = useState(0);
+  const [shortcutLabel, setShortcutLabel] = useState("⌘K");
   const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+    if (!isMac) setShortcutLabel("Ctrl K");
+  }, []);
   const prevMessageCount = useRef(messages.length);
 
   // Reset local state when changing sessions
@@ -109,21 +119,34 @@ export default function Home() {
 
   const startNewThread = useCallback(() => {
     cancelGeneration();
-    createNewSession(true);
+    // Already on an empty thread? Reuse it instead of piling up blank threads.
+    if (messages.length > 0) createNewSession(true);
+    setView("chat");
     setIsMobileSidebarOpen(false);
-  }, [createNewSession]);
+    setFocusToken((t) => t + 1);
+  }, [createNewSession, messages.length]);
 
-  // ⌘K / Ctrl+K starts a new thread
+  // ⌘K (Mac) / Ctrl+K (Windows, Linux) starts a new thread from anywhere,
+  // including while typing. Capture phase so inner handlers can't swallow it;
+  // e.code so it works on non-QWERTY layouts.
+  const startNewThreadRef = useRef(startNewThread);
+  startNewThreadRef.current = startNewThread;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (e.code === "KeyK" || e.key.toLowerCase() === "k")
+      ) {
         e.preventDefault();
-        startNewThread();
+        e.stopPropagation();
+        startNewThreadRef.current();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [startNewThread]);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
+  }, []);
 
   const isHome = !messages || messages.length === 0;
 
@@ -137,37 +160,56 @@ export default function Home() {
         sessions={sessions}
         currentSessionId={currentSessionId}
         isHome={isHome}
+        view={view}
+        shortcutLabel={shortcutLabel}
+        onHowItWorks={() => {
+          setView("how");
+          setIsMobileSidebarOpen(false);
+        }}
         onSelectSession={(id) => {
           setCurrentSessionId(id);
+          setView("chat");
           setIsMobileSidebarOpen(false);
         }}
         onNewThread={startNewThread}
       />
 
       <main className="relative flex min-w-0 flex-1 flex-col">
-        {isHome ? (
+        {view === "how" ? (
           <>
-            {/* Mobile top bar */}
-            <div className="flex h-14 items-center gap-2 px-3 md:hidden">
-              <IconButton
-                title="Open menu"
-                onClick={() => setIsMobileSidebarOpen(true)}
-              >
-                <Menu className="h-5 w-5" />
-              </IconButton>
-            </div>
+            <MobileTopBar
+              onMenu={() => setIsMobileSidebarOpen(true)}
+              right={
+                <IconButton title={`New thread (${shortcutLabel})`} onClick={startNewThread}>
+                  <Plus className="h-5 w-5" />
+                </IconButton>
+              }
+            />
+            <HowItWorks onTryIt={startNewThread} />
+          </>
+        ) : isHome ? (
+          <>
+            <MobileTopBar
+              onMenu={() => setIsMobileSidebarOpen(true)}
+              right={
+                <IconButton title="How Medina works" onClick={() => setView("how")}>
+                  <Waypoints className="h-5 w-5" />
+                </IconButton>
+              }
+            />
             <HomeView
               input={input}
               onInputChange={setInput}
               onSubmit={handleSubmit}
               focus={focus}
               onFocusChange={setFocus}
+              focusToken={focusToken}
             />
           </>
         ) : (
           <>
             {/* Thread header */}
-            <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur-md sm:px-5">
+            <header className="sticky top-0 z-20 flex shrink-0 items-center gap-1 border-b bg-background/85 px-2 pt-[env(safe-area-inset-top)] backdrop-blur-md sm:gap-2 sm:px-5 min-h-14">
               <IconButton
                 title="Open menu"
                 className="md:hidden"
@@ -175,7 +217,7 @@ export default function Home() {
               >
                 <Menu className="h-5 w-5" />
               </IconButton>
-              <LogoMark className="h-6 w-6 rounded-md md:hidden" />
+              <LogoMark className="hidden h-6 w-6 rounded-md sm:block md:hidden" />
 
               <div className="flex min-w-0 flex-1 justify-center">
                 {isEditingTitle ? (
@@ -214,20 +256,20 @@ export default function Home() {
                 )}
               </div>
 
-              <IconButton title="New thread (⌘K)" onClick={startNewThread}>
+              <IconButton title={`New thread (${shortcutLabel})`} onClick={startNewThread}>
                 <Plus className="h-5 w-5" />
               </IconButton>
             </header>
 
             {/* Messages */}
             <div ref={scrollRef} className="scrollbar-thin flex-1 overflow-y-auto">
-              <div className="mx-auto w-full max-w-3xl px-4 pb-44 sm:px-6">
+              <div className="mx-auto w-full max-w-3xl px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-44">
                 {messages.map((message, idx) => (
                   <article
                     key={idx}
                     data-message-index={idx}
                     className={cn(
-                      "flex scroll-mt-16 flex-col gap-5 pt-8",
+                      "flex scroll-mt-16 flex-col gap-4 pt-6 sm:gap-5 sm:pt-8",
                       idx < messages.length - 1 && "border-b pb-10"
                     )}
                   >
@@ -235,7 +277,7 @@ export default function Home() {
                       <div className="flex flex-col gap-2 rounded-2xl border bg-card p-3 focus-within:border-primary/50">
                         <TextareaAutosize
                           autoFocus
-                          className="w-full resize-none bg-transparent px-1 text-2xl font-semibold tracking-tight focus:outline-none"
+                          className="w-full resize-none bg-transparent px-1 text-xl font-semibold tracking-tight focus:outline-none sm:text-2xl"
                           value={editingMessageContent}
                           onChange={(e) =>
                             setEditingMessageContent(e.target.value)
@@ -283,10 +325,10 @@ export default function Home() {
                         }}
                         title="Edit question"
                       >
-                        <h2 className="flex-1 text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-3xl">
+                        <h2 className="flex-1 text-[1.45rem] font-semibold leading-tight tracking-tight sm:text-3xl">
                           {message.userMessage.content}
                         </h2>
-                        <Pencil className="mt-2 h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                        <Pencil className="mt-1.5 h-4 w-4 shrink-0 text-muted-foreground opacity-40 transition-opacity group-hover:opacity-100 md:mt-2 md:opacity-0" />
                       </button>
                     )}
 
@@ -301,7 +343,7 @@ export default function Home() {
             </div>
 
             {/* Follow-up composer */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/95 to-transparent px-4 pb-4 pt-12 sm:px-6">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-background via-background/95 to-transparent px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-10 sm:px-6 sm:pb-4 sm:pt-12">
               <div className="pointer-events-auto mx-auto w-full max-w-3xl">
                 <SearchComposer
                   variant="followup"
@@ -313,15 +355,34 @@ export default function Home() {
                   focus={focus}
                   onFocusChange={setFocus}
                 />
-                <p className="mt-2 text-center text-[11px] text-muted-foreground">
-                  Medina can make mistakes. Check the cited sources and talk to a
-                  clinician before making health decisions.
+                <p className="mt-2 text-center text-[11px] leading-snug text-muted-foreground">
+                  Medina can make mistakes.
+                  <span className="hidden sm:inline">
+                    {" "}Check the cited sources and talk to a clinician before making health
+                    decisions.
+                  </span>
+                  <span className="sm:hidden"> Check sources and see a clinician.</span>
                 </p>
               </div>
             </div>
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+function MobileTopBar({ onMenu, right }: { onMenu: () => void; right?: React.ReactNode }) {
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-2 px-2 pt-[env(safe-area-inset-top)] md:hidden min-h-14">
+      <IconButton title="Open menu" onClick={onMenu}>
+        <Menu className="h-5 w-5" />
+      </IconButton>
+      <span className="flex items-center gap-2">
+        <LogoMark className="h-6 w-6 rounded-md" />
+        <Wordmark className="text-[1.2rem]" />
+      </span>
+      {right ?? <span className="w-10" />}
     </div>
   );
 }
@@ -334,7 +395,7 @@ function IconButton({
     <button
       type="button"
       className={cn(
-        "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
+        "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground md:h-9 md:w-9",
         className
       )}
       {...props}

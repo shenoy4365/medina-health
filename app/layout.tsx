@@ -17,11 +17,16 @@ const instrumentSerif = Instrument_Serif({
 
 export const metadata: Metadata = {
   title: "Medina Health",
+  appleWebApp: { capable: true, title: "Medina", statusBarStyle: "default" },
   description:
     "AI health search that answers your questions with citations from credible medical sources and research papers.",
 };
 
 export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  // Let the page extend under the notch / home indicator; we pad with safe-area insets.
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#fbfbf8" },
     { media: "(prefers-color-scheme: dark)", color: "#121516" },

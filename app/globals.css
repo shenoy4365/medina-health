@@ -1,0 +1,102 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Warm, paper-like neutrals with a clinical teal accent */
+    --background: 60 20% 98.5%;
+    --foreground: 200 18% 12%;
+    --card: 0 0% 100%;
+    --card-foreground: 200 18% 12%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 200 18% 12%;
+    --primary: 182 62% 31%;
+    --primary-foreground: 180 40% 98%;
+    --secondary: 60 12% 94.5%;
+    --secondary-foreground: 200 18% 14%;
+    --muted: 60 10% 94%;
+    --muted-foreground: 200 6% 42%;
+    --accent: 180 25% 93%;
+    --accent-foreground: 182 62% 22%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 60 8% 88%;
+    --input: 60 8% 86%;
+    --ring: 182 62% 31%;
+    --sidebar: 60 14% 96%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 200 9% 8%;
+    --foreground: 60 10% 93%;
+    --card: 200 8% 11%;
+    --card-foreground: 60 10% 93%;
+    --popover: 200 8% 11%;
+    --popover-foreground: 60 10% 93%;
+    --primary: 178 52% 47%;
+    --primary-foreground: 190 40% 8%;
+    --secondary: 200 6% 15%;
+    --secondary-foreground: 60 10% 93%;
+    --muted: 200 6% 15%;
+    --muted-foreground: 200 5% 62%;
+    --accent: 182 30% 16%;
+    --accent-foreground: 178 52% 70%;
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 200 6% 18%;
+    --input: 200 6% 20%;
+    --ring: 178 52% 47%;
+    --sidebar: 200 8% 10%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  ::selection {
+    background: hsl(var(--primary) / 0.2);
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .shimmer {
+    background: linear-gradient(
+      90deg,
+      hsl(var(--muted)) 0%,
+      hsl(var(--secondary)) 40%,
+      hsl(var(--muted)) 80%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.6s ease-in-out infinite;
+  }
+  @keyframes shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+}

@@ -1,0 +1,116 @@
+"use client";
+
+import {
+  Activity,
+  Apple,
+  Brain,
+  HeartPulse,
+  Moon,
+  Pill,
+  ShieldCheck,
+} from "lucide-react";
+import { LogoMark } from "./logo";
+import { SearchComposer, SearchFocus } from "./search-composer";
+
+const SUGGESTIONS = [
+  { icon: Moon, text: "How much sleep do adults actually need?" },
+  { icon: HeartPulse, text: "What lowers blood pressure without medication?" },
+  { icon: Pill, text: "Can I take ibuprofen and acetaminophen together?" },
+  { icon: Apple, text: "Is intermittent fasting backed by research?" },
+  { icon: Brain, text: "How do I tell burnout apart from depression?" },
+  { icon: Activity, text: "How much exercise do I need each week?" },
+];
+
+const TRUSTED_SOURCES = [
+  "PubMed",
+  "NIH",
+  "CDC",
+  "WHO",
+  "Cochrane",
+  "Mayo Clinic",
+  "NEJM",
+  "The Lancet",
+];
+
+interface HomeViewProps {
+  input: string;
+  onInputChange: (value: string) => void;
+  onSubmit: (query: string) => void;
+  focus: SearchFocus;
+  onFocusChange: (focus: SearchFocus) => void;
+}
+
+export function HomeView({
+  input,
+  onInputChange,
+  onSubmit,
+  focus,
+  onFocusChange,
+}: HomeViewProps) {
+  return (
+    <div className="scrollbar-thin flex flex-1 flex-col overflow-y-auto">
+      <div className="flex flex-1 flex-col items-center justify-center px-4 py-16 sm:px-6">
+        <div className="flex w-full max-w-2xl flex-col items-center">
+          <LogoMark className="mb-6 h-11 w-11 shadow-lg shadow-primary/20 rounded-[12px]" />
+          <h1 className="text-center font-serif text-[2.6rem] leading-[1.05] tracking-tight sm:text-5xl">
+            Health answers,{" "}
+            <span className="italic text-primary">backed by evidence.</span>
+          </h1>
+          <p className="mt-4 max-w-md text-center text-[15px] leading-relaxed text-muted-foreground">
+            Ask anything about your health. Medina reads research papers and
+            trusted medical sources, then explains it in plain language — with
+            citations.
+          </p>
+
+          <div className="mt-8 w-full">
+            <SearchComposer
+              variant="hero"
+              autoFocus
+              value={input}
+              onChange={onInputChange}
+              onSubmit={onSubmit}
+              focus={focus}
+              onFocusChange={onFocusChange}
+            />
+          </div>
+
+          <div className="mt-6 grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+            {SUGGESTIONS.map(({ icon: Icon, text }) => (
+              <button
+                key={text}
+                type="button"
+                onClick={() => onSubmit(text)}
+                className="group flex items-center gap-3 rounded-xl border border-transparent bg-secondary/60 px-3.5 py-3 text-left text-sm text-foreground/85 transition-colors hover:border-border hover:bg-card"
+              >
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
+                <span className="line-clamp-2">{text}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <footer className="flex flex-col items-center gap-3 px-4 pb-6 text-center">
+        <div className="flex flex-wrap items-center justify-center gap-x-1 gap-y-1 text-xs text-muted-foreground">
+          <ShieldCheck className="mr-1 h-3.5 w-3.5 text-primary" />
+          <span className="mr-1">Grounded in sources like</span>
+          {TRUSTED_SOURCES.map((s, i) => (
+            <span key={s} className="font-medium text-foreground/70">
+              {s}
+              {i < TRUSTED_SOURCES.length - 1 && (
+                <span className="mx-1 text-muted-foreground/50">·</span>
+              )}
+            </span>
+          ))}
+        </div>
+        <p className="max-w-lg text-[11px] leading-relaxed text-muted-foreground/80">
+          Medina Health provides general information, not medical advice. If you
+          think you may have a medical emergency, call 911 or your local
+          emergency number.
+        </p>
+      </footer>
+    </div>
+  );
+}

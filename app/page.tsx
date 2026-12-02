@@ -29,7 +29,7 @@ export default function Home() {
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [input, setInput] = useState("");
-  // UI-only for now: will be passed to the search pipeline later.
+  // Which databases the research pipeline searches (see app/api/research).
   const [focus, setFocus] = useState<SearchFocus>("all");
   const abortControllerRef = useRef<AbortController | null>(null);
   const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(
@@ -82,7 +82,7 @@ export default function Home() {
 
     try {
       setIsGenerating(true);
-      await generateAssistantResponse(query, signal);
+      await generateAssistantResponse(query, signal, focus);
     } catch (error) {
       console.log(error);
     } finally {

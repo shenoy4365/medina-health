@@ -14,7 +14,8 @@ import { useEffect, useRef, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 import { cn } from "@/lib/utils";
 
-export type SearchFocus = "all" | "research" | "guidelines" | "medications";
+import type { SearchFocus } from "@/lib/research/types";
+export type { SearchFocus };
 
 export const SEARCH_FOCUS_OPTIONS: {
   id: SearchFocus;
@@ -25,25 +26,25 @@ export const SEARCH_FOCUS_OPTIONS: {
   {
     id: "all",
     label: "All sources",
-    description: "Credible medical sites, journals & public health",
+    description: "Journals, public health sites & preprints",
     icon: Globe,
   },
   {
     id: "research",
     label: "Research papers",
-    description: "Peer-reviewed studies, trials & meta-analyses",
+    description: "PubMed, Europe PMC, MediSearch, bioRxiv & arXiv",
     icon: FlaskConical,
   },
   {
     id: "guidelines",
     label: "Clinical guidelines",
-    description: "CDC, WHO, NIH & medical society guidance",
+    description: "Cochrane, guidelines, MedlinePlus, CDC & WHO",
     icon: Stethoscope,
   },
   {
     id: "medications",
     label: "Medications",
-    description: "Dosing, interactions & side effects",
+    description: "FDA drug labels, MedlinePlus & studies",
     icon: Pill,
   },
 ];

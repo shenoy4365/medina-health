@@ -1,11 +1,7 @@
-// Helpers for presenting web sources in a health context.
+// Helpers for presenting sources in a health context (shared client/server).
+import type { SourceKind, WebSource } from "./research/types";
 
-export type SourceKind =
-  | "research"
-  | "government"
-  | "clinical"
-  | "academic"
-  | "web";
+export type { SourceKind };
 
 const RESEARCH_DOMAINS = [
   "pubmed.ncbi.nlm.nih.gov",
@@ -19,21 +15,24 @@ const RESEARCH_DOMAINS = [
   "science.org",
   "cell.com",
   "cochranelibrary.com",
+  "cochrane.org",
   "sciencedirect.com",
   "springer.com",
   "wiley.com",
   "plos.org",
   "frontiersin.org",
   "mdpi.com",
-  "biorxiv.org",
-  "medrxiv.org",
   "academic.oup.com",
   "ahajournals.org",
   "annals.org",
   "tandfonline.com",
   "sagepub.com",
   "karger.com",
+  "semanticscholar.org",
+  "doi.org",
 ];
+
+const PREPRINT_DOMAINS = ["biorxiv.org", "medrxiv.org", "arxiv.org"];
 
 const CLINICAL_DOMAINS = [
   "mayoclinic.org",
@@ -71,6 +70,9 @@ export function getHostname(url: string): string {
 
 export function getSourceKind(url: string): SourceKind {
   const host = getHostname(url);
+  if (matches(host, "dailymed.nlm.nih.gov")) return "drug-label";
+  if (matches(host, "reddit.com")) return "community";
+  if (PREPRINT_DOMAINS.some((d) => matches(host, d))) return "preprint";
   if (RESEARCH_DOMAINS.some((d) => matches(host, d))) return "research";
   if (
     host.endsWith(".gov") ||
@@ -83,19 +85,27 @@ export function getSourceKind(url: string): SourceKind {
   return "web";
 }
 
+export function kindOf(source: Pick<WebSource, "url" | "kind">): SourceKind {
+  return source.kind ?? getSourceKind(source.url);
+}
+
 export const SOURCE_KIND_META: Record<
   SourceKind,
   { label: string; className: string }
 > = {
   research: {
-    label: "Research",
+    label: "Peer-reviewed",
     className:
       "bg-violet-500/10 text-violet-700 dark:text-violet-300 ring-violet-500/20",
   },
+  preprint: {
+    label: "Preprint",
+    className:
+      "bg-orange-500/10 text-orange-700 dark:text-orange-300 ring-orange-500/20",
+  },
   government: {
     label: "Public health",
-    className:
-      "bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-sky-500/20",
+    className: "bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-sky-500/20",
   },
   clinical: {
     label: "Clinical",
@@ -107,8 +117,23 @@ export const SOURCE_KIND_META: Record<
     className:
       "bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-amber-500/20",
   },
+  "drug-label": {
+    label: "FDA label",
+    className: "bg-teal-500/10 text-teal-700 dark:text-teal-300 ring-teal-500/20",
+  },
+  community: {
+    label: "Community",
+    className: "bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-rose-500/20",
+  },
   web: {
     label: "Web",
     className: "bg-muted text-muted-foreground ring-border",
   },
 };
+
+/** e.g. "NEJM · 2021 · Randomized Controlled Trial" */
+export function sourceMetaLine(source: WebSource): string {
+  return [source.journal, source.year, source.publicationTypes?.[0]]
+    .filter(Boolean)
+    .join(" · ");
+}

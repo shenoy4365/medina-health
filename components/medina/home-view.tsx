@@ -10,7 +10,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { LogoMark } from "./logo";
-import { SearchComposer, SearchFocus } from "./search-composer";
+import { SearchComposer } from "./search-composer";
+import type { SearchFocus } from "@/lib/research/types";
 
 const SUGGESTIONS = [
   { icon: Moon, text: "How much sleep do adults actually need?" },
@@ -23,13 +24,17 @@ const SUGGESTIONS = [
 
 const TRUSTED_SOURCES = [
   "PubMed",
-  "NIH",
-  "CDC",
-  "WHO",
   "Cochrane",
-  "Mayo Clinic",
   "NEJM",
   "The Lancet",
+  "NIH MedlinePlus",
+  "FDA",
+  "CDC",
+  "WHO",
+  "Mayo Clinic",
+  "bioRxiv",
+  "medRxiv",
+  "arXiv",
 ];
 
 interface HomeViewProps {

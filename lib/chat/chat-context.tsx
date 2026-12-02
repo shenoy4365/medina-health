@@ -8,30 +8,17 @@ import {
   Dispatch,
   SetStateAction,
   useEffect,
+  useRef,
 } from "react";
-import {
-  AiImageSearchResponse,
-  AiWebSearchResponse,
-  Message,
-  Session,
-} from "./schemas";
-import { AssistantMessage } from "./schemas";
-import {
-  optimizeRawSearchQuery,
-  getStreamedFinalAnswer,
-  generateFollowUpSearchQueries,
-} from "@/app/api/search/actions";
-import { SearchResponse, WebScrapeStatus } from "@/app/api/search/schemas";
-import {
-  BraveImageSearchResponse,
-  BraveWebSearchResponse,
-} from "@/app/api/brave/schemas";
-import { braveImageSearch, braveWebSearch } from "@/app/api/brave/actions";
-import { createSessionTitle, decision } from "@/app/api/utils/actions";
-import { ImageScrapeStatus } from "@/app/api/image/schemas";
 import { v4 as uuidv4 } from "uuid";
+import { AssistantMessage, Message, Session } from "./schemas";
+import type {
+  HistoryTurn,
+  ResearchEvent,
+  ResearchRequest,
+  SearchFocus,
+} from "@/lib/research/types";
 
-// Define the shape of our Chat Context including all required methods and state
 interface ChatContextType {
   sessions: Session[];
   setSessions: Dispatch<SetStateAction<Session[]>>;
@@ -42,31 +29,74 @@ interface ChatContextType {
   currentMessages: Message[];
   setCurrentMessages: Dispatch<SetStateAction<Message[]>>;
   createNewSession: (setAsCurrentSession: boolean) => void;
-  addUserMessage: (content: string) => void;
-  updateLatestAssistantMessage: (newAssistantMessage: AssistantMessage) => void;
   clearMessages: () => void;
   generateAssistantResponse: (
     query: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    focus?: SearchFocus
   ) => Promise<void>;
 }
 
-// Create the context with undefined default value
 const ChatContext = createContext<ChatContextType | undefined>(undefined);
 
+const STORAGE_KEY = "medina-threads-v1";
+const MAX_SAVED_THREADS = 50;
+
+function loadSavedSessions(): Session[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Session[];
+    if (!Array.isArray(parsed)) return [];
+    // A search interrupted by closing the tab can't resume; mark it stopped.
+    return parsed.map((s) => ({
+      ...s,
+      messages: s.messages.map((m) => {
+        const a = m.assistantMessage;
+        const finished = a.followUpSearchQueries || a.error || a.stopped || a.isDoneGeneratingFinalAnswer;
+        return finished
+          ? m
+          : {
+              ...m,
+              assistantMessage: {
+                ...a,
+                stopped: true,
+                error: a.finalAnswer ? undefined : "Search stopped.",
+                providers: a.providers?.map((p) =>
+                  p.status === "searching" ? { ...p, status: "skipped" as const, note: "Stopped" } : p
+                ),
+              },
+            };
+      }),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+function saveSessions(sessions: Session[]) {
+  try {
+    const keep = sessions.filter((s) => s.messages.length > 0).slice(-MAX_SAVED_THREADS);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(keep));
+  } catch {
+    // Storage full or unavailable (private mode); history just won't persist.
+  }
+}
+
 export function ChatProvider({ children }: { children: ReactNode }) {
-  // Core state management for chat sessions
   const [sessions, setSessions] = useState<Session[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [currentSessionTitle, setCurrentSessionTitle] = useState<string>("");
   const [currentMessages, setCurrentMessages] = useState<Message[]>([]);
+  // Latest messages for async callbacks that outlive a render
+  const messagesRef = useRef<Message[]>([]);
+  messagesRef.current = currentMessages;
 
-  // Helper function to create a new chat session
   const createNewSession = (setAsCurrentSession: boolean = true) => {
     const newSession: Session = {
       id: uuidv4(),
       messages: [],
-      title: "New session",
+      title: "New thread",
       hasTitleBeenSet: false,
     };
     setSessions((prev) => [...prev, newSession]);
@@ -75,17 +105,23 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Initialize with a new session ID on component mount
+  // Restore saved threads (this browser only), then start on a fresh thread.
   useEffect(() => {
+    const saved = loadSavedSessions();
+    if (saved.length) setSessions(saved);
     setCurrentSessionId(uuidv4());
   }, []);
 
-  // Sync current session data when session ID changes
+  // Persist threads that have at least one question (debounced while streaming).
+  useEffect(() => {
+    const timer = setTimeout(() => saveSessions(sessions), 500);
+    return () => clearTimeout(timer);
+  }, [sessions]);
+
+  // Load a session's data when switching to it
   useEffect(() => {
     if (currentSessionId) {
-      const session = sessions.find(
-        (session) => session.id === currentSessionId
-      );
+      const session = sessions.find((s) => s.id === currentSessionId);
       if (session) {
         setCurrentSessionTitle(session.title);
         setCurrentMessages(session.messages);
@@ -96,445 +132,164 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSessionId]);
 
-  // Update sessions array when messages or title changes
+  // Mirror the current thread back into the sessions list
   useEffect(() => {
-    setSessions((prev) => {
-      const newSessions: Session[] = [];
-
-      for (const session of prev) {
-        if (session.id === currentSessionId) {
-          newSessions.push({
-            id: currentSessionId,
-            messages: currentMessages,
-            title: currentSessionTitle,
-            hasTitleBeenSet: currentMessages.length > 0,
-          });
-        } else {
-          newSessions.push(session);
-        }
-      }
-
-      return newSessions;
-    });
+    setSessions((prev) =>
+      prev.map((session) =>
+        session.id === currentSessionId
+          ? {
+              id: currentSessionId,
+              messages: currentMessages,
+              title: currentSessionTitle,
+              hasTitleBeenSet: currentMessages.length > 0,
+            }
+          : session
+      )
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentMessages, currentSessionTitle]);
 
-  // Add a new user message to the current session
-  const addUserMessage = async (content: string) => {
-    const newMessage: Message = {
-      userMessage: { content },
-      assistantMessage: {
-        isDoneGeneratingSearchQueries: false,
-      },
-    };
-    setCurrentMessages((prev) => [...prev, newMessage]);
-    if (currentMessages.length === 0) {
-      setCurrentSessionTitle(await createSessionTitle(content));
-    }
-  };
-
-  // Update the most recent assistant message with new content
   const updateLatestAssistantMessage = (
-    newAssistantMessage: AssistantMessage
+    update:
+      | Partial<AssistantMessage>
+      | ((prev: AssistantMessage) => Partial<AssistantMessage>)
   ) => {
     setCurrentMessages((prev) => {
-      const newMessages = [...prev];
-      const lastMessage = { ...newMessages[newMessages.length - 1] };
-      lastMessage.assistantMessage = {
-        ...lastMessage.assistantMessage,
-        ...newAssistantMessage,
-      };
-      newMessages[newMessages.length - 1] = lastMessage;
-      return newMessages;
+      if (prev.length === 0) return prev;
+      const next = [...prev];
+      const last = { ...next[next.length - 1] };
+      const patch = typeof update === "function" ? update(last.assistantMessage) : update;
+      last.assistantMessage = { ...last.assistantMessage, ...patch };
+      next[next.length - 1] = last;
+      return next;
     });
   };
 
-  const clearMessages = () => {
-    setCurrentMessages([]);
-  };
+  const clearMessages = () => setCurrentMessages([]);
 
-  // Web search functionality
-  const aiWebSearch = async (
-    query: string,
-    signal: AbortSignal
-  ): Promise<AiWebSearchResponse> => {
-    // 1. Optimize the search query
-    // 2. Perform web searches
-    // 3. Process and scrape search results
-    // 4. Update UI state throughout the process
-    const optimizedQueryResponse = await optimizeRawSearchQuery(query);
-    if (signal.aborted) throw new Error("Generation cancelled");
-
-    if (!optimizedQueryResponse) {
-      updateLatestAssistantMessage({
-        isDoneGeneratingSearchQueries: true,
-      });
-      return {
-        optimizedQueries: [],
-        processedSearchResults: [],
-      };
-    }
-
-    const { queries: optimizedQueries } = optimizedQueryResponse;
-    updateLatestAssistantMessage({
-      isDoneGeneratingSearchQueries: true,
-      searchQueries: optimizedQueries,
-    });
-
-    const allSearchResults: BraveWebSearchResponse = {
-      web: { results: [] },
-    };
-
-    for (const query of optimizedQueries) {
-      if (signal.aborted) throw new Error("Generation cancelled");
-
-      const singleChunkSearchResults = await braveWebSearch(query);
-
-      for (const result of singleChunkSearchResults.web.results) {
-        if (allSearchResults.web.results.length >= 7) break;
-        if (!allSearchResults.web.results.some((r) => r.url === result.url)) {
-          allSearchResults.web.results.push(result);
-        }
-      }
-
-      updateLatestAssistantMessage({
-        isDonePerformingSearch: true,
-        searchResults: allSearchResults,
-      });
-    }
-
-    if (signal.aborted) throw new Error("Generation cancelled");
-
-    const processedSearchResults: WebScrapeStatus[] =
-      allSearchResults.web.results.map((result, idx) => ({
-        scrapeStatus: "not-started",
-        source: {
-          url: result.url,
-          title: result.title,
-          favicon: result.profile.img,
-          sourceNumber: idx + 1,
-        },
-      }));
-
-    const processPromises = processedSearchResults.map(async (result, idx) => {
-      if (signal.aborted) throw new Error("Generation cancelled");
-      if (signal.aborted) throw new Error("Generation cancelled");
-
-      try {
-        processedSearchResults[idx].scrapeStatus = "in-progress";
+  const applyEvent = (event: ResearchEvent) => {
+    switch (event.type) {
+      case "plan":
+        if (event.title) setCurrentSessionTitle(event.title);
         updateLatestAssistantMessage({
-          processedSearchResults,
+          isDoneGeneratingSearchQueries: true,
+          searchQueries: event.queries,
+          emergency: event.emergency,
+        });
+        break;
+      case "providers":
+        updateLatestAssistantMessage({ providers: event.providers });
+        break;
+      case "sources":
+        updateLatestAssistantMessage({
+          processedSearchResults: event.sources,
+          ...(event.done ? { isDonePerformingSearch: true } : {}),
+        });
+        break;
+      case "reading_done":
+        updateLatestAssistantMessage({
+          isDonePerformingSearch: true,
           isDoneProcessingSearchResults: true,
         });
-
-        // const scrapeResponse = await webscrape(result.source.url);
-        const { scrapeResponse }: { scrapeResponse: string | null } = await (
-          await fetch("/api/search/webscrape", {
-            method: "POST",
-            body: JSON.stringify({ url: result.source.url }),
-          })
-        ).json();
-
-        if (signal.aborted) throw new Error("Generation cancelled");
-        if (!scrapeResponse) {
-          throw new Error("Failed to scrape website");
-        }
-
-        const { summaryResponse }: { summaryResponse: string | null } = await (
-          await fetch("/api/search/summary", {
-            method: "POST",
-            body: JSON.stringify({ query, scrapeResponse }),
-          })
-        ).json();
-
-        if (signal.aborted) throw new Error("Generation cancelled");
-
-        if (!summaryResponse) {
-          throw new Error("Failed to summarize website");
-        }
-
-        processedSearchResults[idx].scrapeStatus = "success";
-        processedSearchResults[idx].source.summary = summaryResponse;
-      } catch (error) {
-        if ((error as Error).message === "Generation cancelled") throw error;
-
-        console.error(`Error processing ${result.source.url}:`, error);
-        processedSearchResults[idx].scrapeStatus = "error";
-        processedSearchResults[idx].error = (error as Error).message;
-      }
-
-      updateLatestAssistantMessage({
-        processedSearchResults,
-        isDoneProcessingSearchResults: true,
-      });
-    });
-
-    await Promise.allSettled(processPromises);
-
-    if (signal.aborted) throw new Error("Generation cancelled");
-
-    return {
-      optimizedQueries,
-      processedSearchResults,
-    };
-  };
-
-  // Image search functionality
-  const aiImageSearch = async (
-    query: string,
-    signal: AbortSignal
-  ): Promise<AiImageSearchResponse> => {
-    // 1. Determine if image search is needed
-    // 2. Optimize image search queries
-    // 3. Perform image searches
-    // 4. Process and describe images
-    // 5. Update UI state throughout the process
-    if (
-      !(await decision(
-        query,
-        "Would image or diagram responses be helpful in response to the given query?"
-      ))
-    ) {
-      return {
-        optimizedQueries: [],
-        processedImageSearchResults: [],
-      };
-    }
-
-    const {
-      optimizedQueryResponse,
-    }: {
-      optimizedQueryResponse: SearchResponse | null;
-    } = (await (
-      await fetch("/api/image/optimize-query", {
-        method: "POST",
-        body: JSON.stringify({ query }),
-      })
-    ).json()) as { optimizedQueryResponse: SearchResponse | null };
-    if (signal.aborted) throw new Error("Generation cancelled");
-
-    if (!optimizedQueryResponse) {
-      updateLatestAssistantMessage({
-        isDoneGeneratingSearchQueries: true,
-      });
-      return {
-        optimizedQueries: [],
-        processedImageSearchResults: [],
-      };
-    }
-
-    updateLatestAssistantMessage({
-      imageSearchQueries: optimizedQueryResponse.queries,
-    });
-
-    const allImageSearchResults: BraveImageSearchResponse = {
-      results: [],
-    };
-
-    const { queries: optimizedQueries } = optimizedQueryResponse;
-
-    for (const query of optimizedQueries) {
-      if (signal.aborted) throw new Error("Generation cancelled");
-
-      const singleChunkImageSearchResults = await braveImageSearch(query);
-
-      for (const result of singleChunkImageSearchResults.results) {
-        // Attempt to fetch the image. if success, keep it. if error, skip it.
-        try {
-          const image = await fetch(result.properties.url, { mode: "no-cors" });
-          if (!image) {
-            throw new Error("Failed to fetch image");
-          }
-        } catch (error) {
-          console.error(`Error fetching ${result.properties.url}:`, error);
-          continue;
-        }
-
-        if (allImageSearchResults.results.length >= 6) break;
-        if (!allImageSearchResults.results.some((r) => r.url === result.url)) {
-          allImageSearchResults.results.push(result);
-        }
-      }
-
-      updateLatestAssistantMessage({
-        imageSearchResults: allImageSearchResults,
-      });
-    }
-
-    updateLatestAssistantMessage({
-      isDonePerformingImageSearch: true,
-      imageSearchResults: allImageSearchResults,
-    });
-
-    const processedImageSearchResults: ImageScrapeStatus[] =
-      allImageSearchResults.results.map((result, idx) => ({
-        scrapeStatus: "not-started",
-        source: {
-          title: result.title,
-          imgUrl: result.properties.url,
-          thumbnailUrl: result.thumbnail.src,
-          webUrl: result.url,
-          summary: "",
-          sourceNumber: idx + 1,
-        },
-      }));
-
-    updateLatestAssistantMessage({
-      isDoneProcessingImageSearchResults: true,
-      processedImageSearchResults,
-    });
-
-    const processPromises = processedImageSearchResults.map(
-      async (result, idx) => {
-        if (signal.aborted) throw new Error("Generation cancelled");
-
-        // Skip if already processed or in error state
-        if (
-          ["success", "error"].includes(
-            processedImageSearchResults[idx].scrapeStatus
-          )
-        ) {
-          return;
-        }
-
-        try {
-          processedImageSearchResults[idx].scrapeStatus = "in-progress";
-          updateLatestAssistantMessage({
-            processedImageSearchResults,
-          });
-
-          const { imageDescription }: { imageDescription: string | null } =
-            await (
-              await fetch("/api/image/describe", {
-                method: "POST",
-                body: JSON.stringify({
-                  title: result.source.title,
-                  imageUrl: result.source.imgUrl,
-                }),
-              })
-            ).json();
-
-          if (signal.aborted) throw new Error("Generation cancelled");
-
-          if (!imageDescription) {
-            throw new Error("Failed to describe image");
-          }
-
-          processedImageSearchResults[idx].source.summary = imageDescription;
-          processedImageSearchResults[idx].scrapeStatus = "success";
-        } catch (error) {
-          if ((error as Error).message === "Generation cancelled") throw error;
-
-          console.error(`Error processing ${result.source.imgUrl}:`, error);
-          processedImageSearchResults[idx].scrapeStatus = "error";
-          processedImageSearchResults[idx].error = (error as Error).message;
-        }
-
-        // Single update after processing is complete
+        break;
+      case "images":
+        updateLatestAssistantMessage({ processedImageSearchResults: event.images });
+        break;
+      case "answer_delta":
+        updateLatestAssistantMessage((prev) => ({
+          finalAnswer: (prev.finalAnswer ?? "") + event.text,
+        }));
+        break;
+      case "answer_done":
+        updateLatestAssistantMessage({ isDoneGeneratingFinalAnswer: true });
+        break;
+      case "followups":
+        updateLatestAssistantMessage({ followUpSearchQueries: event.queries });
+        break;
+      case "error":
         updateLatestAssistantMessage({
-          processedImageSearchResults,
+          error: event.message,
+          isDoneGeneratingSearchQueries: true,
+          isDonePerformingSearch: true,
+          isDoneProcessingSearchResults: true,
         });
-      }
-    );
-
-    await Promise.allSettled(processPromises);
-
-    if (signal.aborted) throw new Error("Generation cancelled");
-
-    updateLatestAssistantMessage({
-      processedImageSearchResults,
-    });
-
-    return {
-      optimizedQueries,
-      processedImageSearchResults,
-    };
+        break;
+    }
   };
 
-  // Main function to generate assistant responses
   const generateAssistantResponse = async (
     query: string,
-    signal: AbortSignal
-  ): Promise<void> => {
-    // 1. Add user message
-    // 2. Perform parallel web and image searches
-    // 3. Generate final answer using search results
-    // 4. Generate follow-up questions
-    // 5. Handle errors and cancellation
-    query = query.trim();
+    signal: AbortSignal,
+    focus: SearchFocus = "all"
+  ) => {
+    const previous = messagesRef.current;
+    const history: HistoryTurn[] = previous
+      .filter((m) => m.assistantMessage.finalAnswer)
+      .slice(-3)
+      .map((m) => ({
+        question: m.userMessage.content,
+        answer: m.assistantMessage.finalAnswer ?? "",
+      }));
+    const isFirst = previous.length === 0;
+
+    setCurrentMessages((prev) => [
+      ...prev,
+      {
+        userMessage: { content: query },
+        assistantMessage: { isDoneGeneratingSearchQueries: false },
+      },
+    ]);
+    if (isFirst) setCurrentSessionTitle(query.length > 60 ? `${query.slice(0, 57)}…` : query);
+
+    const body: ResearchRequest = { query, focus, history, wantTitle: isFirst };
+
     try {
-      await addUserMessage(query);
-      if (signal.aborted) throw new Error("Generation cancelled");
+      const res = await fetch("/api/research", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`Research request failed (${res.status})`);
+      }
 
-      const [webSearchResult, imageSearchResult] = await Promise.allSettled([
-        aiWebSearch(query, signal),
-        aiImageSearch(query, signal),
-      ]);
-
-      const processedSearchResults =
-        webSearchResult.status === "fulfilled"
-          ? webSearchResult.value.processedSearchResults
-          : [];
-
-      const optimizedQueries =
-        webSearchResult.status === "fulfilled"
-          ? webSearchResult.value.optimizedQueries
-          : [];
-
-      const processedImageSearchResults =
-        imageSearchResult.status === "fulfilled"
-          ? imageSearchResult.value.processedImageSearchResults
-          : [];
-
-      if (processedSearchResults.length === 0) {
-        updateLatestAssistantMessage({
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newline: number;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, newline).trim();
+          buffer = buffer.slice(newline + 1);
+          if (line) applyEvent(JSON.parse(line) as ResearchEvent);
+        }
+      }
+      if (buffer.trim()) applyEvent(JSON.parse(buffer) as ResearchEvent);
+    } catch (error) {
+      if (signal.aborted) {
+        updateLatestAssistantMessage((prev) => ({
+          stopped: true,
           isDoneGeneratingFinalAnswer: true,
-          finalAnswer: "I was unable to find any relevant information.",
-        });
+          finalAnswer: prev.finalAnswer || undefined,
+          error: prev.finalAnswer ? undefined : "Search stopped.",
+          providers: prev.providers?.map((p) =>
+            p.status === "searching" ? { ...p, status: "skipped", note: "Stopped" } : p
+          ),
+        }));
         return;
       }
-
-      const finalAnswer = await getStreamedFinalAnswer({
-        query: query,
-        sources: processedSearchResults.map((result) => result.source),
-        imageSources: processedImageSearchResults
-          .filter((result) => result.scrapeStatus === "success")
-          .map((result) => result.source),
+      console.error("Error during generation:", error);
+      applyEvent({
+        type: "error",
+        message: "Couldn't reach Medina's research service. Please try again.",
       });
-
-      let finalAnswerString = "";
-      for await (const chunk of finalAnswer) {
-        if (signal.aborted) throw new Error("Generation cancelled");
-        finalAnswerString += chunk || "";
-        updateLatestAssistantMessage({
-          finalAnswer: finalAnswerString,
-          isDoneGeneratingFinalAnswer: true,
-        });
-      }
-
-      updateLatestAssistantMessage({
-        isDoneGeneratingFinalAnswer: true,
-      });
-
-      const followUpSearchQueriesResponse = await generateFollowUpSearchQueries(
-        optimizedQueries,
-        finalAnswerString
-      );
-
-      if (followUpSearchQueriesResponse) {
-        updateLatestAssistantMessage({
-          followUpSearchQueries: followUpSearchQueriesResponse.queries,
-        });
-      }
-    } catch (error) {
-      if ((error as Error).message !== "Generation cancelled") {
-        console.error("Error during generation:", error);
-      }
-      throw error;
     }
   };
 
-  // Provide chat context to children components
   return (
     <ChatContext.Provider
       value={{
@@ -547,8 +302,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         currentMessages,
         setCurrentMessages,
         createNewSession,
-        addUserMessage,
-        updateLatestAssistantMessage,
         clearMessages,
         generateAssistantResponse,
       }}
@@ -558,7 +311,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// Custom hook to use chat context
 export function useChat() {
   const context = useContext(ChatContext);
   if (context === undefined) {

@@ -11,16 +11,23 @@ import remarkMath from "remark-math";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../dialog";
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
-import { ImageScrapeStatus } from "@/app/api/image/schemas";
-import { Status } from "@/app/api/utils/schemas";
+import type {
+  ImageScrapeStatus,
+  ProviderStatus,
+  SourceKind,
+  Status,
+} from "@/lib/research/types";
 import {
   getHostname,
-  getSourceKind,
+  kindOf,
+  sourceMetaLine,
   SOURCE_KIND_META,
 } from "@/lib/sources";
 import { LogoMark } from "@/components/medina/logo";
 import {
   AlertCircle,
+  AlertTriangle,
+  Phone,
   BookOpen,
   Check,
   ChevronDown,
@@ -34,6 +41,7 @@ import {
   Loader2,
   Plus,
   Search,
+  Square,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -54,6 +62,9 @@ interface DisplaySource {
   summary?: string;
   status?: Status;
   error?: string;
+  kind: SourceKind;
+  meta: string;
+  authors?: string;
 }
 
 function textOf(node: ReactNode): string {
@@ -88,8 +99,7 @@ function Favicon({ src, url, size = 16 }: { src?: string; url: string; size?: nu
   );
 }
 
-function SourceKindBadge({ url, className }: { url: string; className?: string }) {
-  const kind = getSourceKind(url);
+function SourceKindBadge({ kind, className }: { kind: SourceKind; className?: string }) {
   if (kind === "web") return null;
   const meta = SOURCE_KIND_META[kind];
   return (
@@ -111,7 +121,7 @@ function SourcePreview({ source }: { source: DisplaySource }) {
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <Favicon src={source.favicon} url={source.url} />
         <span className="truncate">{getHostname(source.url)}</span>
-        <SourceKindBadge url={source.url} />
+        <SourceKindBadge kind={source.kind} />
       </div>
       <a
         href={source.url}
@@ -121,6 +131,11 @@ function SourcePreview({ source }: { source: DisplaySource }) {
       >
         {source.title}
       </a>
+      {source.meta && (
+        <p className="text-[11px] text-muted-foreground">
+          {[source.authors, source.meta].filter(Boolean).join(" · ")}
+        </p>
+      )}
       {source.summary && (
         <Markdown
           className="prose prose-sm prose-neutral line-clamp-6 max-w-none text-xs text-muted-foreground dark:prose-invert [&_*]:my-1 [&_*]:text-xs [&_*]:text-muted-foreground"
@@ -151,7 +166,9 @@ function ResearchSteps({
   const read = sources.filter((s) => s.status === "success").length;
   const total = sources.length;
   const hasAnswer = Boolean(message.finalAnswer);
-  const isComplete = hasAnswer && !isGenerating;
+  // Stopped by the user or failed: freeze the steps instead of spinning.
+  const halted = !isGenerating && (Boolean(message.stopped) || Boolean(message.error));
+  const isComplete = (hasAnswer && !isGenerating) || halted;
   const [open, setOpen] = useState(!isComplete);
 
   useEffect(() => {
@@ -169,12 +186,16 @@ function ResearchSteps({
     : s2 === "done"
     ? "active"
     : "pending";
-  const s4: StepState = isComplete ? "done" : s3 === "done" ? "active" : "pending";
+  const s4Raw: StepState =
+    hasAnswer && !isGenerating ? "done" : s3 === "done" ? "active" : "pending";
+  // When halted, anything still "active" just stops where it was.
+  const settle = (s: StepState): StepState => (halted && s === "active" ? "pending" : s);
+  const [st1, st2, st3, st4] = [s1, s2, s3, s4Raw].map(settle);
 
   const steps: { state: StepState; label: string; detail?: ReactNode }[] = [
     {
-      state: s1,
-      label: s1 === "done" ? "Understood your question" : "Understanding your question",
+      state: st1,
+      label: st1 === "done" ? "Understood your question" : "Understanding your question",
       detail:
         message.searchQueries && message.searchQueries.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
@@ -191,24 +212,30 @@ function ResearchSteps({
         ) : undefined,
     },
     {
-      state: s2,
+      state: st2,
       label:
-        s2 === "done"
-          ? `Found ${message.searchResults?.web?.results?.length ?? total} sources`
-          : "Searching medical sources",
+        st2 === "done"
+          ? `Found ${total} sources across ${
+              (message.providers ?? []).filter((p) => p.count > 0).length
+            } databases`
+          : "Searching medical databases",
+      detail:
+        message.providers && message.providers.length > 0 ? (
+          <ProviderChips providers={message.providers} />
+        ) : undefined,
     },
     {
-      state: s3,
+      state: st3,
       label:
-        s3 === "done"
+        st3 === "done"
           ? `Read ${read} of ${total} sources`
-          : total > 0
+          : total > 0 && st3 === "active"
           ? `Reading sources · ${read}/${total}`
           : "Reading sources",
     },
     {
-      state: s4,
-      label: s4 === "done" ? "Wrote a cited answer" : "Writing a cited answer",
+      state: st4,
+      label: st4 === "done" ? "Wrote a cited answer" : "Writing a cited answer",
     },
   ];
 
@@ -219,13 +246,23 @@ function ResearchSteps({
         onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-sm"
       >
-        {isComplete ? (
+        {halted ? (
+          message.stopped ? (
+            <Square className="h-3.5 w-3.5 fill-current text-muted-foreground" />
+          ) : (
+            <AlertCircle className="h-4 w-4 text-destructive" />
+          )
+        ) : isComplete ? (
           <Layers className="h-4 w-4 text-primary" />
         ) : (
           <Loader2 className="h-4 w-4 animate-spin text-primary" />
         )}
         <span className="font-medium">
-          {isComplete
+          {halted
+            ? message.stopped
+              ? "Stopped"
+              : "Couldn't finish researching"
+            : isComplete
             ? total === 0
               ? "No sources found"
               : `Reviewed ${read || total} source${(read || total) === 1 ? "" : "s"}`
@@ -301,7 +338,7 @@ function SourceCard({ source }: { source: DisplaySource }) {
       </span>
       <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <Favicon src={source.favicon} url={source.url} size={14} />
-        <span className="truncate">{getHostname(source.url)}</span>
+        <span className="truncate">{source.meta || getHostname(source.url)}</span>
         <span className="ml-auto shrink-0 tabular-nums">{source.number}</span>
       </span>
     </a>
@@ -374,7 +411,7 @@ function SourcesList({ sources }: { sources: DisplaySource[] }) {
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <Favicon src={s.favicon} url={s.url} size={14} />
               <span className="truncate">{getHostname(s.url)}</span>
-              <SourceKindBadge url={s.url} />
+              <SourceKindBadge kind={s.kind} />
               {s.status === "error" && (
                 <span className="inline-flex items-center gap-1 text-destructive">
                   <AlertCircle className="h-3 w-3" /> Couldn&apos;t read
@@ -395,6 +432,11 @@ function SourcesList({ sources }: { sources: DisplaySource[] }) {
               {s.title}
               <ExternalLink className="mt-1 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-60" />
             </a>
+            {(s.meta || s.authors) && (
+              <p className="text-xs text-muted-foreground">
+                {[s.authors, s.meta].filter(Boolean).join(" · ")}
+              </p>
+            )}
             {s.summary && (
               <p className="line-clamp-3 text-sm leading-relaxed text-muted-foreground">
                 {s.summary.replace(/[#*_`>]/g, "")}
@@ -573,6 +615,63 @@ function ImageResultsView({
 }
 
 // ---------------------------------------------------------------------------
+// Research status details
+// ---------------------------------------------------------------------------
+
+function ProviderChips({ providers }: { providers: ProviderStatus[] }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {providers.map((p) => (
+        <span
+          key={p.name}
+          title={p.note}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs",
+            p.status === "skipped" || p.status === "error"
+              ? "bg-secondary/50 text-muted-foreground/60"
+              : "bg-secondary text-muted-foreground"
+          )}
+        >
+          {p.status === "searching" ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : p.status === "done" ? (
+            <Check className="h-3 w-3 text-primary" />
+          ) : (
+            <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" />
+          )}
+          {p.name}
+          {p.status === "done" && <span className="tabular-nums">{p.count}</span>}
+          {p.status === "skipped" && p.note && (
+            <span className="hidden sm:inline">· {p.note}</span>
+          )}
+          {p.status === "error" && <span>· unavailable</span>}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function EmergencyBanner() {
+  return (
+    <div className="flex gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-900 dark:text-red-200">
+      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+      <div className="flex flex-col gap-1">
+        <p className="font-semibold">This could be a medical emergency.</p>
+        <p className="leading-relaxed">
+          If symptoms are severe or getting worse, call{" "}
+          <a href="tel:911" className="inline-flex items-center gap-1 font-semibold underline">
+            <Phone className="h-3 w-3" />
+            911
+          </a>{" "}
+          or your local emergency number now. For thoughts of suicide or self-harm, call or
+          text <a href="tel:988" className="font-semibold underline">988</a> (US).
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Small building blocks
 // ---------------------------------------------------------------------------
 
@@ -679,11 +778,9 @@ export function AiResponseView({
 }) {
   const [tab, setTab] = useState<Tab>("answer");
 
-  // Prefer processed results (with summaries/status); fall back to raw search hits.
-  const sources: DisplaySource[] = useMemo(() => {
-    const processed = assistantMessage.processedSearchResults;
-    if (processed && processed.length > 0) {
-      return processed.map((r, i) => ({
+  const sources: DisplaySource[] = useMemo(
+    () =>
+      (assistantMessage.processedSearchResults ?? []).map((r, i) => ({
         number: r.source.sourceNumber ?? i + 1,
         url: r.source.url,
         title: r.source.title,
@@ -691,16 +788,12 @@ export function AiResponseView({
         summary: r.source.summary,
         status: r.scrapeStatus,
         error: r.error,
-      }));
-    }
-    return (assistantMessage.searchResults?.web?.results ?? []).map((r, i) => ({
-      number: i + 1,
-      url: r.url,
-      title: r.title,
-      favicon: r.profile?.img,
-      summary: r.description,
-    }));
-  }, [assistantMessage.processedSearchResults, assistantMessage.searchResults]);
+        kind: kindOf(r.source),
+        meta: sourceMetaLine(r.source),
+        authors: r.source.authors,
+      })),
+    [assistantMessage.processedSearchResults]
+  );
 
   const usableSources = sources.filter((s) => s.status !== "error");
   const images = assistantMessage.processedImageSearchResults ?? [];
@@ -758,6 +851,8 @@ export function AiResponseView({
 
       {tab === "answer" && (
         <>
+          {assistantMessage.emergency && <EmergencyBanner />}
+
           <ResearchSteps
             message={assistantMessage}
             sources={sources}
@@ -820,6 +915,15 @@ export function AiResponseView({
                 >
                   {answer}
                 </Markdown>
+              </div>
+            ) : assistantMessage.stopped ? (
+              <p className="text-sm text-muted-foreground">
+                You stopped this search before an answer was written.
+              </p>
+            ) : assistantMessage.error ? (
+              <div className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 px-3.5 py-3 text-sm text-foreground/90">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                {assistantMessage.error}
               </div>
             ) : (
               <div className="flex flex-col gap-2.5 py-1">

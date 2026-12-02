@@ -1,54 +1,39 @@
-import {
-  BraveImageSearchResponse,
-  BraveWebSearchResponse,
-} from "@/app/api/brave/schemas";
-import { ImageScrapeStatus } from "@/app/api/image/schemas";
-import { WebScrapeStatus } from "@/app/api/search/schemas";
+import type {
+  ImageScrapeStatus,
+  ProviderStatus,
+  WebScrapeStatus,
+} from "@/lib/research/types";
 
 export interface UserMessage {
   content: string;
 }
 
 export interface AssistantMessage {
-  // Search queries
+  // Planning
   searchQueries?: string[];
   isDoneGeneratingSearchQueries?: boolean;
+  emergency?: boolean;
 
-  // Web search
+  // Searching
+  providers?: ProviderStatus[];
   isDonePerformingSearch?: boolean;
-  searchResults?: BraveWebSearchResponse;
-
-  // Process web search results
-  isDoneProcessingSearchResults?: boolean;
   processedSearchResults?: WebScrapeStatus[];
 
-  // Image search queries
-  imageSearchQueries?: string[];
+  // Reading
+  isDoneProcessingSearchResults?: boolean;
 
-  // Image search
-  isDonePerformingImageSearch?: boolean;
-  imageSearchResults?: BraveImageSearchResponse;
-
-  // Process image search results
-  isDoneProcessingImageSearchResults?: boolean;
+  // Images
   processedImageSearchResults?: ImageScrapeStatus[];
 
-  // Final answer
+  // Answer
   finalAnswer?: string;
   isDoneGeneratingFinalAnswer?: boolean;
 
-  // Follow-up search queries
+  // Follow-ups
   followUpSearchQueries?: string[];
-}
 
-export interface AiWebSearchResponse {
-  optimizedQueries: string[];
-  processedSearchResults: WebScrapeStatus[];
-}
-
-export interface AiImageSearchResponse {
-  optimizedQueries: string[];
-  processedImageSearchResults: ImageScrapeStatus[];
+  error?: string;
+  stopped?: boolean;
 }
 
 export interface Message {

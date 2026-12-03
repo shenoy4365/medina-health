@@ -2,9 +2,40 @@
 
 **AI health search that answers your questions with citations from real research and trusted medical sources, in plain language.**
 
-Ask something like *"Is creatine safe for teenagers?"* or *"What does the evidence say about melatonin for sleep?"* Medina searches PubMed, Europe PMC, preprint servers, FDA drug labels, public-health sites such as the CDC, WHO, NIH and Mayo Clinic, and (when it helps) Reddit. It ranks what it finds by strength of evidence and writes a short answer where every claim links to its source.
+Ask something like *"Do GLP-1 receptor agonists reduce cardiovascular events in people without diabetes?"* or *"Does vitamin D supplementation reduce fracture risk in healthy adults?"* Medina searches PubMed, Europe PMC, preprint servers, FDA drug labels, public-health sites such as the CDC, WHO, NIH and Mayo Clinic, and (when it helps) Reddit. It ranks what it finds by strength of evidence and writes a short answer where every claim links to its source.
 
 > Medina Health provides information, not diagnosis. It is not a substitute for a qualified clinician.
+
+![A cited Medina Health answer on whether semaglutide reduces cardiovascular events in people without diabetes](docs/screenshots/desktop-answer.png)
+
+---
+
+## Screenshots
+
+### On your phone
+
+Medina is designed mobile-first.
+
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/screenshots/mobile-home.png" alt="Home screen on a phone" /><br /><sub><b>Home</b></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/mobile-answer.png" alt="A cited answer on a phone" /><br /><sub><b>Cited answer</b></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/mobile-answer-dark.png" alt="The same answer in dark mode" /><br /><sub><b>Dark mode</b></sub></td>
+    <td align="center" width="25%"><img src="docs/screenshots/mobile-menu.png" alt="The slide-out menu with saved threads" /><br /><sub><b>Menu and saved threads</b></sub></td>
+  </tr>
+</table>
+
+### On the web
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/desktop-home.png" alt="Home screen with suggested questions" /><br /><sub><b>Home:</b> ask anything, or start from a suggestion</sub></td>
+    <td width="33%"><img src="docs/screenshots/desktop-researching.png" alt="Live research steps while Medina searches" /><br /><sub><b>Live research:</b> watch each database get searched</sub></td>
+    <td width="33%"><img src="docs/screenshots/desktop-sources-dial.png" alt="The Sources dial with switches for each kind of source" /><br /><sub><b>Sources dial:</b> switch off journals, Reddit and more</sub></td>
+  </tr>
+</table>
+
+New to Medina? Open **How Medina works** in the sidebar (or the top-right icon on a phone). It walks through the whole pipeline visually: how Claude plans the search, which databases it checks, how sources are ranked by strength of evidence, and how the cited answer is written.
 
 ---
 
@@ -35,24 +66,7 @@ Ask something like *"Is creatine safe for teenagers?"* or *"What does the eviden
 
 Every question goes through one streaming API route, `POST /api/research`. The route sends progress back to the browser as [NDJSON](https://github.com/ndjson/ndjson-spec) events, so the UI updates live.
 
-```mermaid
-flowchart TD
-    A[User question + focus mode + last 3 turns] --> B["1 · Plan (Claude)<br/>title, emergency check, standalone question,<br/>web / literature queries, keywords, drug names"]
-    B --> C{"2 · Search in parallel<br/>(15s deadline per source)"}
-    C --> P[PubMed]
-    C --> E[Europe PMC]
-    C --> M[MediSearch]
-    C --> R[bioRxiv / medRxiv]
-    C --> X[arXiv]
-    C --> L[MedlinePlus]
-    C --> F[openFDA labels]
-    C --> W["Trusted sites via Tavily<br/>(CDC, WHO, NIH, Mayo…)"]
-    C --> D[Reddit via Tavily]
-    P & E & M & R & X & L & F & W & D --> G["3 · Dedupe & rank<br/>by URL / title / PMID / DOI,<br/>ranked by source type, capped at 16"]
-    G --> H["4 · Read<br/>fetch full pages where needed → markdown"]
-    H --> I["5 · Answer (Claude, streamed)<br/>plain-language, cited [n](url),<br/>evidence hierarchy, when to see a doctor"]
-    I --> J["6 · Follow-ups (Claude)<br/>suggested next questions"]
-```
+![Medina Health architecture: the client sends a question to /api/research; Claude plans the search; journals, preprints, health sites, FDA drug labels and Reddit are searched in parallel; results are deduped, ranked and read; Claude streams a cited answer and follow-ups back to the client as NDJSON](docs/architecture.png)
 
 ### The six steps
 

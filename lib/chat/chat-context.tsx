@@ -1,5 +1,6 @@
 "use client";
 
+import type { SourceGroup } from "@/lib/research/source-groups";
 import {
   createContext,
   useContext,
@@ -33,7 +34,8 @@ interface ChatContextType {
   generateAssistantResponse: (
     query: string,
     signal: AbortSignal,
-    focus?: SearchFocus
+    focus?: SearchFocus,
+    excludedSources?: SourceGroup[]
   ) => Promise<void>;
 }
 
@@ -220,7 +222,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const generateAssistantResponse = async (
     query: string,
     signal: AbortSignal,
-    focus: SearchFocus = "all"
+    focus: SearchFocus = "all",
+    excludedSources: SourceGroup[] = []
   ) => {
     const previous = messagesRef.current;
     const history: HistoryTurn[] = previous
@@ -241,7 +244,13 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     ]);
     if (isFirst) setCurrentSessionTitle(query.length > 60 ? `${query.slice(0, 57)}…` : query);
 
-    const body: ResearchRequest = { query, focus, history, wantTitle: isFirst };
+    const body: ResearchRequest = {
+      query,
+      focus,
+      excludedSources,
+      history,
+      wantTitle: isFirst,
+    };
 
     try {
       const res = await fetch("/api/research", {

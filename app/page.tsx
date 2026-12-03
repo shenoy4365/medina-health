@@ -12,6 +12,12 @@ import {
   SearchComposer,
   SearchFocus,
 } from "@/components/medina/search-composer";
+import {
+  sanitizeExcluded,
+  type SourceGroup,
+} from "@/lib/research/source-groups";
+
+const SOURCES_STORAGE_KEY = "medina-sources-v1";
 import { LogoMark, Wordmark } from "@/components/medina/logo";
 import { HowItWorks } from "@/components/medina/how-it-works";
 
@@ -32,6 +38,8 @@ export default function Home() {
   const [input, setInput] = useState("");
   // Which databases the research pipeline searches (see app/api/research).
   const [focus, setFocus] = useState<SearchFocus>("all");
+  // Source groups switched off with the Sources dial (remembered per browser).
+  const [excludedSources, setExcludedSources] = useState<SourceGroup[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const [editingMessageIndex, setEditingMessageIndex] = useState<number | null>(
     null
@@ -51,6 +59,23 @@ export default function Home() {
     const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
     if (!isMac) setShortcutLabel("Ctrl K");
   }, []);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SOURCES_STORAGE_KEY);
+      if (saved) setExcludedSources(sanitizeExcluded(JSON.parse(saved)));
+    } catch {
+      // ignore unreadable preference
+    }
+  }, []);
+
+  const updateExcludedSources = (next: SourceGroup[]) => {
+    setExcludedSources(next);
+    try {
+      localStorage.setItem(SOURCES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // storage unavailable (private mode) — keep it for this visit only
+    }
+  };
   const prevMessageCount = useRef(messages.length);
 
   // Reset local state when changing sessions
@@ -92,7 +117,7 @@ export default function Home() {
 
     try {
       setIsGenerating(true);
-      await generateAssistantResponse(query, signal, focus);
+      await generateAssistantResponse(query, signal, focus, excludedSources);
     } catch (error) {
       console.log(error);
     } finally {
@@ -203,6 +228,8 @@ export default function Home() {
               onSubmit={handleSubmit}
               focus={focus}
               onFocusChange={setFocus}
+              excludedSources={excludedSources}
+              onExcludedSourcesChange={updateExcludedSources}
               focusToken={focusToken}
             />
           </>
@@ -354,6 +381,8 @@ export default function Home() {
                   isGenerating={isGenerating}
                   focus={focus}
                   onFocusChange={setFocus}
+                  excludedSources={excludedSources}
+                  onExcludedSourcesChange={updateExcludedSources}
                 />
                 <p className="mt-2 text-center text-[11px] leading-snug text-muted-foreground">
                   Medina can make mistakes.

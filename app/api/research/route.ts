@@ -26,11 +26,18 @@ import type {
   ResearchEvent,
   ResearchRequest,
   SearchFocus,
+  SourceKind,
   SourceProvider,
   ImageScrapeStatus,
   WebScrapeStatus,
 } from "@/lib/research/types";
 import { getSourceKind, SOURCE_KIND_META } from "@/lib/sources";
+import {
+  groupOfProvider,
+  sanitizeExcluded,
+  SOURCE_GROUP_IDS,
+  type SourceGroup,
+} from "@/lib/research/source-groups";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -49,6 +56,13 @@ function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
     }),
   ]).finally(() => clearTimeout(timer));
 }
+
+// Web results whose *kind* belongs to a dial group (see the Sources dial).
+const KIND_GROUP: Partial<Record<SourceKind, SourceGroup>> = {
+  research: "journals",
+  preprint: "preprints",
+  community: "community",
+};
 
 // Lower rank = shown (and numbered) first.
 const PROVIDER_RANK: Record<SourceProvider, number> = {
@@ -74,7 +88,8 @@ function planJobs(
   focus: SearchFocus,
   plan: Awaited<ReturnType<typeof planResearch>>,
   ctx: ProviderContext,
-  onImages: (images: ImageScrapeStatus[]) => void
+  onImages: (images: ImageScrapeStatus[]) => void,
+  excluded: Set<SourceGroup>
 ): ProviderJob[] {
   const tavily = hasTavilyKey();
   const noTavily = "Add TAVILY_API_KEY to enable";
@@ -105,6 +120,11 @@ function planJobs(
       : null;
 
   const drugs = plan.drugNames.length > 0;
+  // If Reddit is the only source left on, search it even when the planner
+  // didn't think community experience was relevant.
+  const remaining = SOURCE_GROUP_IDS.filter((g) => !excluded.has(g));
+  const onlyGroup = remaining.length === 1 ? remaining[0] : null;
+  const redditQuery = plan.communityQuery || (onlyGroup === "community" ? q : "");
 
   switch (focus) {
     case "research":
@@ -159,11 +179,13 @@ function planJobs(
       add("bioRxiv / medRxiv", () => searchPreprints(plan.keywords, ctx, 2));
       add("arXiv", () => searchArxiv(plan.keywords, ctx, 2));
       if (drugs) add("openFDA", () => searchDrugLabels(plan.drugNames, ctx, 2));
-      if (plan.communityQuery) {
-        add("Reddit", tavily ? () => searchReddit(plan.communityQuery, ctx, 3) : null, noTavily);
+      else if (onlyGroup === "drug-labels") add("openFDA", null, "No specific medication detected");
+      if (redditQuery) {
+        add("Reddit", tavily ? () => searchReddit(redditQuery, ctx, 3) : null, noTavily);
       }
   }
-  return jobs;
+  // Drop anything the user switched off with the Sources dial.
+  return jobs.filter((job) => !excluded.has(groupOfProvider(job.name)));
 }
 
 function normTitle(t: string) {
@@ -199,6 +221,7 @@ export async function POST(req: Request) {
   const query = body.query?.trim();
   if (!query) return new Response("Missing query", { status: 400 });
   const focus: SearchFocus = body.focus ?? "all";
+  const excluded = new Set(sanitizeExcluded(body.excludedSources));
   const history = Array.isArray(body.history) ? body.history.slice(-3) : [];
   const signal = req.signal;
   const encoder = new TextEncoder();
@@ -228,9 +251,14 @@ export async function POST(req: Request) {
 
         // 2. Search every provider in parallel
         const ctx: ProviderContext = { signal };
-        const jobs = planJobs(focus, plan, ctx, (images) =>
-          send({ type: "images", images })
-        );
+        const onImages = (images: ImageScrapeStatus[]) =>
+          send({ type: "images", images });
+        let jobs = planJobs(focus, plan, ctx, onImages, excluded);
+        // e.g. "Research" focus with journals and preprints switched off:
+        // fall back to whatever sources the user still has on.
+        if (focus !== "all" && !jobs.some((j) => j.run)) {
+          jobs = planJobs("all", plan, ctx, onImages, excluded);
+        }
         const statuses: ProviderStatus[] = jobs.map((j) => ({
           name: j.name,
           status: j.run ? "searching" : "skipped",
@@ -276,7 +304,13 @@ export async function POST(req: Request) {
                 const keys = dedupeKeyset(c);
                 if (keys.some((k) => seen.has(k))) continue;
                 keys.forEach((k) => seen.add(k));
-                if (c.provider === "Web") c.kind = getSourceKind(c.url);
+                if (c.provider === "Web") {
+                  c.kind = getSourceKind(c.url);
+                  // Trusted-site search can surface journal articles (e.g. PMC,
+                  // NEJM) or preprints; respect the Sources dial for those too.
+                  const kindGroup = KIND_GROUP[c.kind];
+                  if (kindGroup && excluded.has(kindGroup)) continue;
+                }
                 candidates.push(c);
                 added++;
               }

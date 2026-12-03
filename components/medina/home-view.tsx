@@ -12,6 +12,7 @@ import {
 import { LogoMark } from "./logo";
 import { SearchComposer } from "./search-composer";
 import type { SearchFocus } from "@/lib/research/types";
+import type { SourceGroup } from "@/lib/research/source-groups";
 
 const SUGGESTIONS = [
   { icon: Moon, text: "How much sleep do adults actually need?" },
@@ -43,6 +44,8 @@ interface HomeViewProps {
   onSubmit: (query: string) => void;
   focus: SearchFocus;
   onFocusChange: (focus: SearchFocus) => void;
+  excludedSources: SourceGroup[];
+  onExcludedSourcesChange: (excluded: SourceGroup[]) => void;
   focusToken?: number;
 }
 
@@ -52,6 +55,8 @@ export function HomeView({
   onSubmit,
   focus,
   onFocusChange,
+  excludedSources,
+  onExcludedSourcesChange,
   focusToken,
 }: HomeViewProps) {
   return (
@@ -78,6 +83,8 @@ export function HomeView({
               onSubmit={onSubmit}
               focus={focus}
               onFocusChange={onFocusChange}
+              excludedSources={excludedSources}
+              onExcludedSourcesChange={onExcludedSourcesChange}
               focusToken={focusToken}
             />
           </div>

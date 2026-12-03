@@ -402,7 +402,10 @@ export function HowItWorks({ onTryIt }: { onTryIt: () => void }) {
         <section className="mt-12">
           <h2 className="text-lg font-semibold tracking-tight">Choose where to look</h2>
           <p className="mt-1 text-[15px] text-muted-foreground">
-            The Focus menu in the search box changes which databases are searched.
+            The Focus menu in the search box changes which databases are searched. The{" "}
+            <span className="font-medium text-foreground">Sources</span> dial next to it
+            lets you switch off whole kinds of sources (say, journals or Reddit) for
+            every search.
           </p>
           <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
             {FOCUS_MODES.map(({ icon: Icon, name, sources }) => (

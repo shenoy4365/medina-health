@@ -1,4 +1,5 @@
 // Types shared by the research API route (server) and the chat UI (client).
+import type { SourceGroup } from "./source-groups";
 
 export type Status = "not-started" | "in-progress" | "success" | "error";
 
@@ -77,6 +78,8 @@ export interface HistoryTurn {
 export interface ResearchRequest {
   query: string;
   focus: SearchFocus;
+  /** Source groups the user switched off (see lib/research/source-groups.ts). */
+  excludedSources?: SourceGroup[];
   history: HistoryTurn[];
   /** Ask for a short thread title (only on the first question). */
   wantTitle: boolean;
